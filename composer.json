@@ -1,0 +1,14 @@
+{
+  "name": "takumi-dev/sync-scenarios",
+  "description": "Test paginated PHP imports for missing IDs, duplicate writes and repeated notifications after a page replay.",
+  "type": "library",
+  "license": "MIT",
+  "keywords": ["testing", "pagination", "sync", "idempotency", "phpunit"],
+  "require": {"php": "^8.2"},
+  "require-dev": {"phpunit/phpunit": "^11.5 || ^12.0 || ^13.0"},
+  "autoload": {"psr-4": {"TakumiDev\\SyncScenarios\\": "src/"}},
+  "scripts": {
+    "test": "phpunit --bootstrap vendor/autoload.php tests",
+    "demo": "@php examples/orders.php"
+  }
+}

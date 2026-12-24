@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sync Scenarios · Replay a page</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f6fa;color:#132a40;font:16px/1.55 system-ui,sans-serif;margin:0}main{max-width:960px;margin:auto;padding:32px 20px}header,footer,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #c4d1dc;padding-bottom:18px}header,footer{font:600 13px/1.65 ui-monospace,monospace}
+a{color:#184ba8;text-underline-offset:3px}h1{font-size:clamp(30px,5vw,52px);letter-spacing:-.045em;line-height:1.12;margin:36px 0 14px}
+p{margin:8px 0 22px;color:#486076}section{padding:24px;background:white;border-radius:14px;border:1px solid #d0dae3;margin-bottom:16px}
+h2{font-size:17px;margin:0 0 14px}label{font-size:14px;font-weight:600}select{font:inherit;font-size:14px;color:#163861;padding:9px 10px;display:block;background:white;border:1px solid #95adbc;border-radius:6px;max-width:100%;margin:6px 0 9px}
+.order{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 20px}.order div{padding:10px 4px;font:600 18px/1.6 ui-monospace,monospace;text-align:center;border-radius:6px;background:#edf2f8}.order span{font-size:13px;display:block;font-weight:400}
+.order .tie{background:#fff1d9;color:#833d17}.controls{display:grid;grid-template-columns:1fr 1fr;gap:16px}.controls>*{min-width:0}input{accent-color:#164fa6}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+th,td{padding:12px 5px;border-bottom:1px solid #dce4ec}td:nth-child(2){font-family:ui-monospace,monospace}
+pre{background:#132b3f;color:#dafbe8;padding:19px;white-space:pre-wrap;word-break:break-word;font-size:14px;border-radius:9px;margin-bottom:0}
+.ok{color:#08614f}.fail{color:#a02d0b}b{font-weight:650}footer{color:#475d70}small{color:#506579}
+@media(max-width:640px){.controls{display:block}main{padding:22px 12px}section{padding:16px 12px}th,td{font-size:12px}.order span{font-size:11px}label{display:block;margin-bottom:15px}}
+</style>
+</head>
+<body>
+<main>
+<header><span>takumi-dev / sync-scenarios</span><a href="https://github.com/takumi-dev/sync-scenarios">GitHub ↗</a></header>
+<h1>Four orders. How many receipts?</h1>
+<p>Two orders share a timestamp. Replay the first page, then check what was read, written and sent.</p>
+<section>
+<h2>Source orders · two per page</h2>
+<div class="order"><div>A<span>09:00:00</span></div><div class="tie">B<span>09:00:01</span></div><div class="tie">C<span>09:00:01</span></div><div>D<span>09:00:02</span></div></div>
+<div class="controls">
+<label>Resume after B<select id="cursor"><option value="pair">Timestamp + ID</option><option value="strict">After the last timestamp</option><option value="include">Include the last timestamp</option></select></label>
+<label>Send a receipt<select id="policy"><option value="every">For every delivery</option><option value="new">Once per order ID</option><option value="none">Never</option></select></label>
+<label><input type="checkbox" id="replay" checked> Replay page one before resuming</label>
+<label><input type="checkbox" id="dedup" checked> Store each order only once</label>
+</div>
+</section>
+<section aria-live="polite">
+<div class="line"><h2>After one resumed page</h2><b id="verdict"></b></div>
+<div style="overflow-x:auto"><table><thead><tr><th>Stage</th><th>Observed IDs</th><th>Missing</th><th>Repeated</th></tr></thead><tbody id="log"></tbody></table></div>
+<pre id="report"></pre>
+<p id="why"></p>
+<small>Repeated reads are allowed. Repeated business writes and receipt sends fail. This browser simulation uses synthetic records and JavaScript. No email is sent. Run the PHP example to check your installation.</small>
+</section>
+<footer><span>PHP 8.2+ · MIT</span><a href="https://github.com/takumi-dev/sync-scenarios/blob/main/examples/orders.php">PHP example ↗</a></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+function show(){
+ const src=[['A',0],['B',1],['C',1],['D',2]], expected=src.map(([id])=>id);
+ const first=expected.slice(0,2),mode=el('cursor').value;
+ const rest=src.filter(([id,t])=>mode==='strict'?t>1:mode==='include'?t>=1:t>1||(t===1&&id>'B')).slice(0,2).map(r=>r[0]);
+ const reads=[...first,...(el('replay').checked?first:[]),...rest];
+ const writes=el('dedup').checked?[...new Set(reads)]:reads;
+ const sends=el('policy').value==='none'?[]:el('policy').value==='new'?[...new Set(reads)]:reads;
+ const lines=[];
+ const stages=[['fetched',reads],['saved',writes],['effect.receipt',sends]];
+ el('log').innerHTML=stages.map(([name,ids])=>{
+   const missing=expected.filter(id=>!ids.includes(id));
+   const repeated=[...new Set(ids.filter((id,i)=>i>ids.indexOf(id)))];
+   for(const [kind,group] of [['missing',missing],['repeated',repeated]]){
+     if(group.length && !(kind==='repeated'&&name==='fetched')) lines.push(name+'.'+kind+' = '+JSON.stringify(group));
+   }
+   return '<tr><th>'+name+'</th><td>'+(ids.join(' ')||'—')+'</td><td class="fail">'+(missing.join(', ')||'—')+'</td><td class="'+(name==='fetched'?'':'fail')+'">'+(repeated.join(', ')||'—')+'</td></tr>';
+ }).join('');
+ el('verdict').textContent=lines.length?'FAIL':'PASS';el('verdict').className=lines.length?'fail':'ok';
+ el('report').textContent=lines.join('\n')||'All checked stages match.';
+ el('why').textContent=mode==='strict'?'B and C share a timestamp. A strict timestamp cutoff skips C.':mode==='include'?'B reappears and pushes D onto another page. D is missing at this checkpoint.':lines.length?'Compare the event logs. A unique database row alone does not guarantee a single receipt.':'Each order was stored once and each receipt was sent once in this run.';
+}
+for(const id of ['replay','dedup','cursor','policy'])el(id).onchange=show;
+show();
+</script>
+</body>
+</html>
