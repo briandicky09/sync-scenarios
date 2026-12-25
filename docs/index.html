@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sync Scenarios · Replay a page</title>
+<title data-ja="Sync Scenarios · 再試行時の保存と副作用をテストする">Sync Scenarios · Test writes and side effects on retry</title>
 <style>
 *{box-sizing:border-box}body{background:#f4f6fa;color:#132a40;font:16px/1.55 system-ui,sans-serif;margin:0}main{max-width:960px;margin:auto;padding:32px 20px}header,footer,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 header{border-bottom:1px solid #c4d1dc;padding-bottom:18px}header,footer{font:600 13px/1.65 ui-monospace,monospace}
@@ -16,32 +16,71 @@ th,td{padding:12px 5px;border-bottom:1px solid #dce4ec}td:nth-child(2){font-fami
 pre{background:#132b3f;color:#dafbe8;padding:19px;white-space:pre-wrap;word-break:break-word;font-size:14px;border-radius:9px;margin-bottom:0}
 .ok{color:#08614f}.fail{color:#a02d0b}b{font-weight:650}footer{color:#475d70}small{color:#506579}
 @media(max-width:640px){.controls{display:block}main{padding:22px 12px}section{padding:16px 12px}th,td{font-size:12px}.order span{font-size:11px}label{display:block;margin-bottom:15px}}
+
+:lang(ja) h1{line-height:1.32;letter-spacing:0;text-wrap:balance}
+#language{font:600 14px/1.6 system-ui;color:inherit;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
+#try{display:block;width:fit-content;max-width:100%;margin:0 0 18px;padding:10px 18px;background:var(--accent,#164b67);border:0;border-radius:9px;color:white;font:600 15px/1.5 system-ui;cursor:pointer}
+#try:hover{filter:brightness(1.15)}
+header{flex-wrap:wrap;gap:10px}
+.controls small{display:block;font-weight:400;font-size:14px}
 </style>
 </head>
 <body>
 <main>
-<header><span>takumi-dev / sync-scenarios</span><a href="https://github.com/takumi-dev/sync-scenarios">GitHub ↗</a></header>
-<h1>Four orders. How many receipts?</h1>
-<p>Two orders share a timestamp. Replay the first page, then check what was read, written and sent.</p>
+<header><span>takumi-dev / sync-scenarios</span><a href="https://github.com/takumi-dev/sync-scenarios">GitHub ↗</a><a id="language" href="?lang=ja" lang="ja">日本語</a></header>
+<h1 data-ja="再試行時の保存と副作用をテストする">Test writes and side effects on retry</h1>
+<p data-ja="外部データを取り込み直すと、データベースに重複がなくても、ポイント付与や在庫の減算、メール送信が2回行われることがあります。Sync Scenarios は、保存とこうした副作用に抜けや重複がないかを別々に調べるPHPのテストライブラリです。">Retrying an import can award points, deduct stock or send email twice, even when the database has no duplicate rows. Sync Scenarios is a PHP library that checks writes and side effects separately for missing or repeated actions.</p>
+<h2 data-ja="例　注文の取り込みを再開すると、なぜ領収書が2通届く？">Example · Why does one order get two receipts?</h2>
+<p data-ja="自社の受注システムが外部ショップのAPIから注文4件（A〜D）を2件ずつ取り込み、保存した注文ごとに領収書を1通送ります。AとBの送信直後、次に読む位置を記録する前に処理が止まりました。">Your system imports four orders from a store’s API, two at a time. It saves each order and emails the buyer a receipt. It stops after sending receipts for A and B, before recording its place.</p>
+<p data-ja="再開時にAとBをもう一度読み込みます。初期設定では保存は各1回ですが、メールは読み込むたびに送るので、AとBに各2通、CとDに各1通で計6通になります。">On restart, the system reads A and B again. By default, it stores each order once but sends an email on every read. A and B each get two receipts, C and D one each, for six in total.</p>
+<button type="button" id="try" data-ja="同じ注文には1通だけ送ってみる">Compare receipt policies</button>
 <section>
-<h2>Source orders · two per page</h2>
+<h2 data-ja="注文IDと注文時刻（1ページに最大2件）">Source orders · two per page</h2>
 <div class="order"><div>A<span>09:00:00</span></div><div class="tie">B<span>09:00:01</span></div><div class="tie">C<span>09:00:01</span></div><div>D<span>09:00:02</span></div></div>
 <div class="controls">
-<label>Resume after B<select id="cursor"><option value="pair">Timestamp + ID</option><option value="strict">After the last timestamp</option><option value="include">Include the last timestamp</option></select></label>
-<label>Send a receipt<select id="policy"><option value="every">For every delivery</option><option value="new">Once per order ID</option><option value="none">Never</option></select></label>
-<label><input type="checkbox" id="replay" checked> Replay page one before resuming</label>
-<label><input type="checkbox" id="dedup" checked> Store each order only once</label>
+<label><span data-ja="同じ注文を読み直したら、領収書はどうする？">Send a receipt</span>
+<select id="policy" aria-describedby="receiptHint">
+<option value="every" data-ja="読み込むたびに送る">For every delivery</option>
+<option value="new" data-ja="同じ注文には1通だけ送る">Once per order ID</option>
+<option value="none" data-ja="どの注文にも送らない">Never</option>
+</select>
+<small id="receiptHint" aria-live="polite"></small></label>
+<label><span data-ja="次のページにどの注文を含める？">Resume after B</span>
+<select id="cursor" aria-describedby="cursorHint">
+<option value="pair" data-ja="時刻とIDでBの次から読む（C・D）">Timestamp + ID</option>
+<option value="strict" data-ja="Bより遅い時刻だけ読む（Dのみ）">After the last timestamp</option>
+<option value="include" data-ja="Bと同じ時刻から読む（B・C）">Include the last timestamp</option>
+</select>
+<small id="cursorHint" aria-live="polite"></small></label>
+<label><input type="checkbox" id="replay" checked><span data-ja="再開時にAとBをもう一度読み込む"> Replay page one before resuming</span></label>
+<label><input type="checkbox" id="dedup" checked><span data-ja="読み直した注文は再度保存しない"> Store each order only once</span></label>
 </div>
 </section>
 <section aria-live="polite">
-<div class="line"><h2>After one resumed page</h2><b id="verdict"></b></div>
-<div style="overflow-x:auto"><table><thead><tr><th>Stage</th><th>Observed IDs</th><th>Missing</th><th>Repeated</th></tr></thead><tbody id="log"></tbody></table></div>
+<div class="line"><h2 data-ja="中断前から再開後までの合計">After one resumed page</h2><b id="verdict"></b></div>
+<strong id="totals"></strong><div style="overflow-x:auto"><table><thead><tr><th data-ja="処理">Stage</th><th data-ja="処理した注文ID（順番）">Observed IDs</th><th data-ja="欠落">Missing</th><th data-ja="重複">Repeated</th></tr></thead><tbody id="log"></tbody></table></div>
 <pre id="report"></pre>
 <p id="why"></p>
-<small>Repeated reads are allowed. Repeated business writes and receipt sends fail. This browser simulation uses synthetic records and JavaScript. No email is sent. Run the PHP example to check your installation.</small>
+<small data-ja="再取得は許容します。保存や送信の重複は不合格です。架空のデータを使ったJavaScriptのデモで、外部サイトへの接続やメール送信は行いません。PHPの動作確認にはサンプルをお使いください。">Repeated reads are allowed. Repeated business writes and receipt sends fail. This browser simulation uses synthetic records and JavaScript. No email is sent. Run the PHP example to check your installation.</small>
 </section>
-<footer><span>PHP 8.2+ · MIT</span><a href="https://github.com/takumi-dev/sync-scenarios/blob/main/examples/orders.php">PHP example ↗</a></footer>
+<p><span data-ja="Sync Scenarios は、">Sync Scenarios is a small PHP library for testing imports. Like </span><a href="https://docs.airbyte.com/platform/connector-development/testing-connectors/connector-acceptance-tests-reference" data-ja="Airbyteのコネクタテスト">Airbyte’s connector tests</a><span data-ja="のように、外部サービスからデータを正しく取り込めるかを確かめるシンプルなPHPライブラリです。取り込みをやり直したときの取得・保存・通知の抜けや重複に絞って検証します。">, it checks whether data arrives as expected. It focuses on missing or repeated reads, writes and notifications during retries.</span></p>
+<footer><span>PHP 8.2+ · MIT</span><a href="https://github.com/takumi-dev/sync-scenarios/blob/main/examples/orders.php" data-ja="PHPサンプル ↗">PHP example ↗</a></footer>
 </main>
+<script>
+// Prefer the URL language, then fall back to the browser language.
+const japanese=(new URLSearchParams(location.search).get('lang')||navigator.language||'en').startsWith('ja');
+const localize=(en,ja)=>japanese?ja:en;
+if(japanese){
+ document.documentElement.lang='ja';
+ for(const node of document.querySelectorAll('[data-ja]'))node.textContent=node.dataset.ja;
+ for(const node of document.querySelectorAll('[data-aria-ja]'))node.setAttribute('aria-label',node.dataset.ariaJa);
+ const link=document.getElementById('language');
+ link.href='?lang=en';link.lang='en';link.textContent='English';
+}
+const labelsJa={"fetched": "取得", "saved": "保存", "effect.receipt": "領収書"};
+const displayName=value=>japanese?(labelsJa[value]??value):value;
+document.getElementById('try').onclick=()=>{el('policy').value=el('policy').value==='new'?'every':'new';show()};
+</script>
 <script>
 const el=id=>document.getElementById(id);
 function show(){
@@ -51,6 +90,16 @@ function show(){
  const reads=[...first,...(el('replay').checked?first:[]),...rest];
  const writes=el('dedup').checked?[...new Set(reads)]:reads;
  const sends=el('policy').value==='none'?[]:el('policy').value==='new'?[...new Set(reads)]:reads;
+ // Show receipt counts per order to distinguish repeated reads from repeated sends.
+ if(japanese){
+   el('try').textContent=el('policy').value==='new'?'読み込むたびに送ってみる':'同じ注文には1通だけ送ってみる';
+   el('receiptHint').textContent=expected.map(id=>id+'は'+sends.filter(sent=>sent===id).length+'通').join('、')+'（合計'+sends.length+'通）';
+   el('cursorHint').textContent='BとCの注文時刻は同じ09:00:01です。'+({
+     pair:'同じ時刻の注文をID順に並べると、Bの次はCです。',
+     strict:'09:00:01より後の注文に絞ると、Cも除外されます。',
+     include:'Bも読み直すので、BとCで2件の枠が埋まり、Dは次のページに回ります。'
+   })[mode];
+ }
  const lines=[];
  const stages=[['fetched',reads],['saved',writes],['effect.receipt',sends]];
  el('log').innerHTML=stages.map(([name,ids])=>{
@@ -59,11 +108,20 @@ function show(){
    for(const [kind,group] of [['missing',missing],['repeated',repeated]]){
      if(group.length && !(kind==='repeated'&&name==='fetched')) lines.push(name+'.'+kind+' = '+JSON.stringify(group));
    }
-   return '<tr><th>'+name+'</th><td>'+(ids.join(' ')||'—')+'</td><td class="fail">'+(missing.join(', ')||'—')+'</td><td class="'+(name==='fetched'?'':'fail')+'">'+(repeated.join(', ')||'—')+'</td></tr>';
+   return '<tr><th>'+displayName(name)+'</th><td>'+(ids.join(' ')||'—')+'</td><td class="fail">'+(missing.join(', ')||'—')+'</td><td class="'+(name==='fetched'?'':'fail')+'">'+(repeated.join(', ')||'—')+'</td></tr>';
  }).join('');
- el('verdict').textContent=lines.length?'FAIL':'PASS';el('verdict').className=lines.length?'fail':'ok';
- el('report').textContent=lines.join('\n')||'All checked stages match.';
- el('why').textContent=mode==='strict'?'B and C share a timestamp. A strict timestamp cutoff skips C.':mode==='include'?'B reappears and pushes D onto another page. D is missing at this checkpoint.':lines.length?'Compare the event logs. A unique database row alone does not guarantee a single receipt.':'Each order was stored once and each receipt was sent once in this run.';
+ el('totals').textContent=localize('Writes: '+writes.length+' · Receipts: '+sends.length,'保存 '+writes.length+' 件　領収書 '+sends.length+' 通');
+ el('verdict').textContent=lines.length?localize('FAIL','不合格'):localize('PASS','合格');el('verdict').className=lines.length?'fail':'ok';
+ el('report').textContent=lines.join('\n')||localize('All checked stages match.','すべての検査に合格しました。');
+ if(japanese && mode==='pair' && lines.length){
+   const reasons=[];
+   if(writes.length>4) reasons.push('AとBを二重に保存しました。');
+   if(!sends.length) reasons.push('どの注文にも領収書を送っていません。');
+   if(sends.length>4) reasons.push('AとBを読み直したときに、領収書をもう一度送りました。');
+   el('why').textContent=reasons.join('');
+   return;
+ }
+ el('why').textContent=mode==='strict'?localize('B and C share a timestamp. A strict timestamp cutoff skips C.','BとCは同じ時刻です。前回の時刻より後に限定するとCを取りこぼします。'):mode==='include'?localize('B reappears and pushes D onto another page. D is missing at this checkpoint.','Bを再取得したためDは次のページに回り、この時点では欠落しています。'):lines.length?localize('Compare the event logs. A unique database row alone does not guarantee a single receipt.','保存と送信のIDを見比べてください。保存が1回でも領収書の二重送信は起こり得ます。'):localize('Each order was stored once and each receipt was sent once in this run.','全注文を1回ずつ保存し、領収書も1通ずつ送信しました。');
 }
 for(const id of ['replay','dedup','cursor','policy'])el(id).onchange=show;
 show();
